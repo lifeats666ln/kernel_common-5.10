@@ -4167,6 +4167,7 @@ void lru_gen_look_around(struct page_vma_mapped_walk *pvmw)
 	struct page *page = pvmw->page;
 	struct mem_cgroup *memcg = page_memcg(page);
 	struct pglist_data *pgdat = page_pgdat(page);
+	bool can_swap = !page_is_file_lru(page);
 	struct lruvec *lruvec = mem_cgroup_lruvec(memcg, pgdat);
 	DEFINE_MAX_SEQ(lruvec);
 	int old_gen, type, new_gen = lru_gen_from_seq(max_seq);
@@ -4209,7 +4210,7 @@ void lru_gen_look_around(struct page_vma_mapped_walk *pvmw)
 		if (!pte_young(pte[i]))
 			continue;
 
-		page = get_pfn_page(pfn, memcg, pgdat, !walk || walk->can_swap);
+		page = get_pfn_page(pfn, memcg, pgdat, can_swap);
 		if (!page)
 			continue;
 
