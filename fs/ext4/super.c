@@ -5854,6 +5854,7 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 	sb->s_flags = (sb->s_flags & ~vfs_flags) | (*flags & vfs_flags);
 
 	if (!parse_options(data, sb, NULL, &journal_ioprio, 1)) {
+	ext4_fc_replay_cleanup(sb);
 		err = -EINVAL;
 		goto restore_opts;
 	}
