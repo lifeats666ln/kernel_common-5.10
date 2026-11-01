@@ -192,6 +192,8 @@ static int ext4_end_io_end(ext4_io_end_t *io_end)
 			 "failed to convert unwritten extents to written "
 			 "extents -- potential data loss!  "
 			 "(inode %lu, error %d)", inode->i_ino, ret);
+		if (ret < 0)
+			mapping_set_error(inode->i_mapping, ret);
 	}
 	ext4_clear_io_unwritten_flag(io_end);
 	ext4_release_io_end(io_end);
