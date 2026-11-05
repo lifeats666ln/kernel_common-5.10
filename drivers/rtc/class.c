@@ -334,12 +334,13 @@ static void rtc_device_get_offset(struct rtc_device *rtc)
  */
 static void rtc_device_unregister(struct rtc_device *rtc)
 {
+	/* the entry's reader takes ops_lock and the removal waits for it */
+	rtc_proc_del_device(rtc);
 	mutex_lock(&rtc->ops_lock);
 	/*
 	 * Remove innards of this RTC, then disable it, before
 	 * letting any rtc_class_open() users access it again
 	 */
-	rtc_proc_del_device(rtc);
 	cdev_device_del(&rtc->char_dev, &rtc->dev);
 	rtc->ops = NULL;
 	mutex_unlock(&rtc->ops_lock);
