@@ -527,6 +527,9 @@ static int lo_rw_aio(struct loop_device *lo, struct loop_cmd *cmd,
 
 	rq_for_each_bvec(tmp, rq, rq_iter)
 		nr_bvec++;
+	if (!(file->f_mode & FMODE_READ))
+		return -EBADF;
+
 
 	if (rq->bio != rq->biotail) {
 
