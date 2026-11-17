@@ -17,6 +17,8 @@ extern void free_initrd_mem(unsigned long, unsigned long);
 
 extern phys_addr_t phys_initrd_start;
 extern unsigned long phys_initrd_size;
+/* initrd_end before trailing data (e.g. bootconfig) was trimmed off */
+extern unsigned long initrd_mem_end;
 
 extern unsigned int real_root_dev;
 
