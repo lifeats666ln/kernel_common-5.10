@@ -6394,6 +6394,10 @@ struct skb_ext *__skb_ext_alloc(gfp_t flags)
 	return new;
 }
 
+#ifdef CONFIG_XFRM
+static void skb_ext_put_sp(struct sec_path *sp);
+#endif
+
 static struct skb_ext *skb_ext_maybe_cow(struct skb_ext *old,
 					 unsigned int old_active)
 {
@@ -6416,6 +6420,11 @@ static struct skb_ext *skb_ext_maybe_cow(struct skb_ext *old,
 
 		for (i = 0; i < sp->len; i++)
 			xfrm_state_hold(sp->xvec[i]);
+	} else if (__skb_ext_exist(old, SKB_EXT_SEC_PATH)) {
+		/* References stay with the old chunk. */
+		struct sec_path *new_sp = skb_ext_get_ptr(new, SKB_EXT_SEC_PATH);
+
+		new_sp->len = 0;
 	}
 #endif
 	__skb_ext_put(old);
@@ -6472,8 +6481,18 @@ void *skb_ext_add(struct sk_buff *skb, enum skb_ext_id id)
 		if (!new)
 			return NULL;
 
-		if (__skb_ext_exist(new, id))
+		if (__skb_ext_exist(new, id)) {
+#ifdef CONFIG_XFRM
+			if (id == SKB_EXT_SEC_PATH &&
+			    !(skb->active_extensions & (1 << id))) {
+				struct sec_path *sp = skb_ext_get_ptr(new, id);
+
+				skb_ext_put_sp(sp);
+				sp->len = 0;
+			}
+#endif
 			goto set_active;
+		}
 
 		newoff = new->chunks;
 	} else {
