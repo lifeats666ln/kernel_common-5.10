@@ -250,6 +250,36 @@ static bool alarmtimer_keep_awake(struct device *dev, ktime_t delta)
 	return true;
 }
 
+/*
+ * Return the delta to the soonest expiring alarm. min is the delta of an
+ * already known event or 0, which is also returned if there is no alarm.
+ * expires and type are written only when an alarm expires before min.
+ */
+static ktime_t alarmtimer_get_next_delta(ktime_t min, ktime_t *expires, int *type)
+{
+	unsigned long flags;
+	int i;
+
+	for (i = 0; i < ALARM_NUMTYPE; i++) {
+		struct alarm_base *base = &alarm_bases[i];
+		struct timerqueue_node *next;
+		ktime_t delta;
+
+		spin_lock_irqsave(&base->lock, flags);
+		next = timerqueue_getnext(&base->timerqueue);
+		spin_unlock_irqrestore(&base->lock, flags);
+		if (!next)
+			continue;
+		delta = ktime_sub(next->expires, base->get_ktime());
+		if (!min || (delta < min)) {
+			*expires = next->expires;
+			min = delta;
+			*type = i;
+		}
+	}
+	return min;
+}
+
 /**
  * alarmtimer_suspend - Suspend time callback
  * @dev: unused
@@ -262,7 +292,7 @@ static bool alarmtimer_keep_awake(struct device *dev, ktime_t delta)
 static int alarmtimer_suspend(struct device *dev)
 {
 	ktime_t min, now, expires;
-	int i, ret, type;
+	int ret, type;
 	struct rtc_device *rtc;
 	unsigned long flags;
 	struct rtc_time tm;
@@ -285,23 +315,7 @@ static int alarmtimer_suspend(struct device *dev)
 		return 0;
 
 	/* Find the soonest timer to expire*/
-	for (i = 0; i < ALARM_NUMTYPE; i++) {
-		struct alarm_base *base = &alarm_bases[i];
-		struct timerqueue_node *next;
-		ktime_t delta;
-
-		spin_lock_irqsave(&base->lock, flags);
-		next = timerqueue_getnext(&base->timerqueue);
-		spin_unlock_irqrestore(&base->lock, flags);
-		if (!next)
-			continue;
-		delta = ktime_sub(next->expires, base->get_ktime());
-		if (!min || (delta < min)) {
-			expires = next->expires;
-			min = delta;
-			type = i;
-		}
-	}
+	min = alarmtimer_get_next_delta(min, &expires, &type);
 	if (min == 0)
 		return 0;
 
