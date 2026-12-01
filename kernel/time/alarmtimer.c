@@ -340,10 +340,16 @@ static int alarmtimer_suspend(struct device *dev)
 static int alarmtimer_resume(struct device *dev)
 {
 	struct rtc_device *rtc;
+	ktime_t delta, expires;
+	int type;
 
 	rtc = alarmtimer_get_rtcdev();
-	if (rtc)
+	if (rtc) {
 		rtc_timer_cancel(rtc, &rtctimer);
+		delta = alarmtimer_get_next_delta(0, &expires, &type);
+		if (delta)
+			alarmtimer_keep_awake(dev, delta);
+	}
 	return 0;
 }
 
