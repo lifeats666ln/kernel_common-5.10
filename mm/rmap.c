@@ -1648,7 +1648,8 @@ static bool try_to_unmap_one(struct page *page, struct vm_area_struct *vma,
 
 		/* Nuke the page table entry. */
 		flush_cache_page(vma, address, pte_pfn(*pvmw.pte));
-		if (should_defer_flush(mm, flags)) {
+		if (!(PageAnon(page) && !PageSwapBacked(page)) &&
+		    should_defer_flush(mm, flags)) {
 			/*
 			 * We clear the PTE but do not flush so potentially
 			 * a remote CPU could still be writing to the page.
@@ -1656,6 +1657,11 @@ static bool try_to_unmap_one(struct page *page, struct vm_area_struct *vma,
 			 * architecture must guarantee that a clear->dirty
 			 * transition on a cached TLB entry is written through
 			 * and traps if the PTE is unmapped.
+			 *
+			 * We never defer the flush for lazyfree pages: if we
+			 * discard them, the PTE will be none, and a page fault
+			 * could map a new page while stale TLB entries still
+			 * exist.
 			 */
 			pteval = ptep_get_and_clear(mm, address, pvmw.pte);
 
