@@ -2435,6 +2435,8 @@ static int snd_pcm_hw_rule_format(struct snd_pcm_hw_params *params,
 	struct snd_mask m;
 	struct snd_mask *mask = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
 	snd_mask_any(&m);
+	if (is_oss_stream(substream) || is_oss_stream(substream1))
+		return -EBADFD;
 	pcm_for_each_format(k) {
 		int bits;
 		if (!snd_mask_test_format(mask, k))
