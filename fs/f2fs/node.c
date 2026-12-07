@@ -779,20 +779,8 @@ int f2fs_get_dnode_of_data(struct dnode_of_data *dn, pgoff_t index, int mode)
 
 	if (!npage[0]) {
 		npage[0] = f2fs_get_node_page(sbi, nids[0]);
-		if (IS_ERR(npage[0])) {
-			err = PTR_ERR(npage[0]);
-			/*
-			 * cp_error drops dirty node caches, so the inode block
-			 * of an inode that was never written reads as NEW_ADDR
-			 * and returns -ENOENT. It is not a hole; the inode is
-			 * gone. Callers treat -ENOENT as a hole and keep
-			 * looking block by block (e.g. fiemap up to maxbytes).
-			 */
-			if (err == -ENOENT && (f2fs_cp_error(sbi) ||
-					is_sbi_flag_set(sbi, SBI_IS_SHUTDOWN)))
-				err = -EIO;
-			return err;
-		}
+		if (IS_ERR(npage[0]))
+			return PTR_ERR(npage[0]);
 	}
 
 	/* if inline_data is set, should not report any block indices */
@@ -1626,10 +1614,13 @@ static int __write_node_page(struct page *page, bool atomic, bool *submitted,
 	trace_f2fs_writepage(page, NODE);
 
 	if (unlikely(f2fs_cp_error(sbi))) {
-		ClearPageUptodate(page);
-		dec_page_count(sbi, F2FS_DIRTY_NODES);
-		unlock_page(page);
-		return 0;
+		if (is_sbi_flag_set(sbi, SBI_IS_CLOSE)) {
+			ClearPageUptodate(page);
+			dec_page_count(sbi, F2FS_DIRTY_NODES);
+			unlock_page(page);
+			return 0;
+		}
+		goto redirty_out;
 	}
 
 	if (unlikely(is_sbi_flag_set(sbi, SBI_POR_DOING)))
@@ -2795,11 +2786,9 @@ recover_xnid:
 	f2fs_update_inode_page(inode);
 
 	/* 3: update and set xattr node page dirty */
-	if (page) {
-		memcpy(F2FS_NODE(xpage), F2FS_NODE(page),
-				VALID_XATTR_BLOCK_SIZE);
-		set_page_dirty(xpage);
-	}
+	memcpy(F2FS_NODE(xpage), F2FS_NODE(page), VALID_XATTR_BLOCK_SIZE);
+
+	set_page_dirty(xpage);
 	f2fs_put_page(xpage, 1);
 
 	return 0;
