@@ -3233,6 +3233,8 @@ static int page_update_gen(struct page *page, int gen, int *type)
 
 		new_flags = old_flags & ~(LRU_GEN_MASK | LRU_REFS_MASK | LRU_REFS_FLAGS);
 		new_flags |= (gen + 1UL) << LRU_GEN_PGOFF;
+		if (new_flags == old_flags)
+			break;
 	} while (cmpxchg(&page->flags, old_flags, new_flags) != old_flags);
 
 	*type = page_flags_is_file_lru(&old_flags);
