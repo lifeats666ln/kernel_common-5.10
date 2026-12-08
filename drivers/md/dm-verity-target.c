@@ -136,6 +136,9 @@ static int verity_hash_init(struct dm_verity *v, struct ahash_request *req,
 					crypto_req_done, (void *)wait);
 	crypto_init_wait(wait);
 
+	if (likely(v->initial_hashstate))
+		return crypto_ahash_import(req, v->initial_hashstate);
+
 	r = crypto_wait_req(crypto_ahash_init(req), wait);
 
 	if (unlikely(r < 0)) {
@@ -167,6 +170,23 @@ static int verity_hash_final(struct dm_verity *v, struct ahash_request *req,
 	r = crypto_wait_req(crypto_ahash_final(req), wait);
 out:
 	return r;
+}
+
+/* Hash the salt once, each block then starts from that state */
+static void verity_init_hashstate(struct dm_verity *v)
+{
+	struct ahash_request *req = ahash_request_alloc(v->tfm, GFP_KERNEL);
+	u8 *state = kmalloc(crypto_ahash_statesize(v->tfm), GFP_KERNEL);
+	struct crypto_wait wait;
+
+	if (req && state && !verity_hash_init(v, req, &wait) &&
+	    !crypto_ahash_export(req, state)) {
+		v->initial_hashstate = state;
+		state = NULL;
+	}
+
+	ahash_request_free(req);
+	kfree(state);
 }
 
 int verity_hash(struct dm_verity *v, struct ahash_request *req,
@@ -833,6 +853,7 @@ static void verity_dtr(struct dm_target *ti)
 
 	kvfree(v->validated_blocks);
 	kfree(v->salt);
+	kfree(v->initial_hashstate);
 	kfree(v->root_digest);
 	kfree(v->zero_digest);
 
@@ -1153,6 +1174,9 @@ static int verity_ctr(struct dm_target *ti, unsigned argc, char **argv)
 			goto bad;
 		}
 	}
+
+	if (v->salt_size && v->version)
+		verity_init_hashstate(v);
 
 	argv += 10;
 	argc -= 10;
