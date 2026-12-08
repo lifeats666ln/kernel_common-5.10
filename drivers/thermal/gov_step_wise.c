@@ -63,6 +63,10 @@ static unsigned long get_target_state(struct thermal_instance *instance,
 		return next_target;
 	}
 
+	/* Nothing to lower, don't take over another zone's vote */
+	if (!throttle && instance->target == THERMAL_NO_TARGET)
+		return THERMAL_NO_TARGET;
+
 	switch (trend) {
 	case THERMAL_TREND_RAISING:
 		if (throttle) {
@@ -85,6 +89,7 @@ static unsigned long get_target_state(struct thermal_instance *instance,
 				next_target = cur_state - 1;
 				if (next_target > instance->upper)
 					next_target = instance->upper;
+				next_target = min(next_target, instance->target);
 			}
 		}
 		break;
