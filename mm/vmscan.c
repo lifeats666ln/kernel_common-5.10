@@ -2757,16 +2757,41 @@ static struct lru_gen_mm_list *get_mm_list(struct mem_cgroup *memcg)
 	return &mm_list;
 }
 
+void lru_gen_init_mm(struct mm_struct *mm)
+{
+	struct lru_gen_mm *lrugen = kzalloc(sizeof(*lrugen), GFP_KERNEL);
+
+	/* on failure this mm is left out of the page table walks */
+	if (lrugen) {
+		lrugen->mm = mm;
+		INIT_LIST_HEAD(&lrugen->list);
+	}
+	mm->lru_gen = lrugen;
+}
+
+void lru_gen_free_mm(struct mm_struct *mm)
+{
+	kfree(mm->lru_gen);
+	mm->lru_gen = NULL;
+}
+
 void lru_gen_add_mm(struct mm_struct *mm)
 {
 	int nid;
-	struct mem_cgroup *memcg = get_mem_cgroup_from_mm(mm);
-	struct lru_gen_mm_list *mm_list = get_mm_list(memcg);
+	struct mem_cgroup *memcg;
+	struct lru_gen_mm_list *mm_list;
 
-	VM_WARN_ON_ONCE(!list_empty(&mm->lru_gen.list));
+	/* the per-mm state could not be allocated */
+	if (!mm->lru_gen)
+		return;
+
+	memcg = get_mem_cgroup_from_mm(mm);
+	mm_list = get_mm_list(memcg);
+
+	VM_WARN_ON_ONCE(!list_empty(&mm->lru_gen->list));
 #ifdef CONFIG_MEMCG
-	VM_WARN_ON_ONCE(mm->lru_gen.memcg);
-	mm->lru_gen.memcg = memcg;
+	VM_WARN_ON_ONCE(mm->lru_gen->memcg);
+	mm->lru_gen->memcg = memcg;
 #endif
 	spin_lock(&mm_list->lock);
 
@@ -2778,10 +2803,10 @@ void lru_gen_add_mm(struct mm_struct *mm)
 
 		/* the first addition since the last iteration */
 		if (lruvec_mm_state(lruvec)->tail == &mm_list->fifo)
-			lruvec_mm_state(lruvec)->tail = &mm->lru_gen.list;
+			lruvec_mm_state(lruvec)->tail = &mm->lru_gen->list;
 	}
 
-	list_add_tail(&mm->lru_gen.list, &mm_list->fifo);
+	list_add_tail(&mm->lru_gen->list, &mm_list->fifo);
 
 	spin_unlock(&mm_list->lock);
 }
@@ -2792,11 +2817,11 @@ void lru_gen_del_mm(struct mm_struct *mm)
 	struct lru_gen_mm_list *mm_list;
 	struct mem_cgroup *memcg = NULL;
 
-	if (list_empty(&mm->lru_gen.list))
+	if (!mm->lru_gen || list_empty(&mm->lru_gen->list))
 		return;
 
 #ifdef CONFIG_MEMCG
-	memcg = mm->lru_gen.memcg;
+	memcg = mm->lru_gen->memcg;
 #endif
 	mm_list = get_mm_list(memcg);
 
@@ -2809,21 +2834,21 @@ void lru_gen_del_mm(struct mm_struct *mm)
 			continue;
 
 		/* where the current iteration continues after */
-		if (lruvec_mm_state(lruvec)->head == &mm->lru_gen.list)
+		if (lruvec_mm_state(lruvec)->head == &mm->lru_gen->list)
 			lruvec_mm_state(lruvec)->head = lruvec_mm_state(lruvec)->head->prev;
 
 		/* where the last iteration ended before */
-		if (lruvec_mm_state(lruvec)->tail == &mm->lru_gen.list)
+		if (lruvec_mm_state(lruvec)->tail == &mm->lru_gen->list)
 			lruvec_mm_state(lruvec)->tail = lruvec_mm_state(lruvec)->tail->next;
 	}
 
-	list_del_init(&mm->lru_gen.list);
+	list_del_init(&mm->lru_gen->list);
 
 	spin_unlock(&mm_list->lock);
 
 #ifdef CONFIG_MEMCG
-	mem_cgroup_put(mm->lru_gen.memcg);
-	mm->lru_gen.memcg = NULL;
+	mem_cgroup_put(mm->lru_gen->memcg);
+	mm->lru_gen->memcg = NULL;
 #endif
 }
 
@@ -2841,16 +2866,16 @@ void lru_gen_migrate_mm(struct mm_struct *mm)
 		return;
 
 	/* migration can happen before addition */
-	if (!mm->lru_gen.memcg)
+	if (!mm->lru_gen || !mm->lru_gen->memcg)
 		return;
 
 	rcu_read_lock();
 	memcg = mem_cgroup_from_task(task);
 	rcu_read_unlock();
-	if (memcg == mm->lru_gen.memcg)
+	if (memcg == mm->lru_gen->memcg)
 		return;
 
-	VM_WARN_ON_ONCE(list_empty(&mm->lru_gen.list));
+	VM_WARN_ON_ONCE(list_empty(&mm->lru_gen->list));
 
 	lru_gen_del_mm(mm);
 	lru_gen_add_mm(mm);
@@ -2977,10 +3002,10 @@ static bool should_skip_mm(struct mm_struct *mm, struct lru_gen_mm_walk *walk)
 	struct pglist_data *pgdat = lruvec_pgdat(walk->lruvec);
 	int key = pgdat->node_id;
 
-	if (!walk->full_scan && !node_isset(key, mm->lru_gen.nodes))
+	if (!walk->full_scan && !node_isset(key, mm->lru_gen->nodes))
 		return true;
 
-	node_clear(key, mm->lru_gen.nodes);
+	node_clear(key, mm->lru_gen->nodes);
 
 	for (type = !walk->can_swap; type < ANON_AND_FILE; type++) {
 		size += type ? get_mm_counter(mm, MM_FILEPAGES) :
@@ -3041,7 +3066,7 @@ static bool iterate_mm_list(struct lruvec *lruvec, struct lru_gen_mm_walk *walk,
 			walk->full_scan = true;
 		}
 
-		mm = list_entry(mm_state->head, struct mm_struct, lru_gen.list);
+		mm = list_entry(mm_state->head, struct lru_gen_mm, list)->mm;
 		if (should_skip_mm(mm, walk))
 			mm = NULL;
 	} while (!mm);
