@@ -407,6 +407,24 @@ struct core_state {
 	struct completion startup;
 };
 
+#ifdef CONFIG_LRU_GEN
+/* MGLRU state of an mm, kept outside struct mm_struct */
+struct lru_gen_mm {
+	struct mm_struct *mm;
+	/* on lru_gen_mm_list while linked */
+	struct list_head list;
+#ifdef CONFIG_MEMCG
+	/* memcg of the "owner" of this mm */
+	struct mem_cgroup *memcg;
+#endif
+	/*
+	 * Set when switching to this mm, as a hint of whether it has been used
+	 * since the page table walkers last cleared the corresponding bits.
+	 */
+	nodemask_t nodes;
+};
+#endif /* CONFIG_LRU_GEN */
+
 struct kioctx_table;
 struct mm_struct {
 	struct {
@@ -603,24 +621,11 @@ struct mm_struct {
 		u32 pasid;
 #endif
 
-		ANDROID_KABI_RESERVE(1);
-
 #ifdef CONFIG_LRU_GEN
-		struct {
-			/* this mm_struct is on lru_gen_mm_list */
-			struct list_head list;
-#ifdef CONFIG_MEMCG
-			/* points to the memcg of "owner" above */
-			struct mem_cgroup *memcg;
+		ANDROID_KABI_USE(1, struct lru_gen_mm *lru_gen);
+#else
+		ANDROID_KABI_RESERVE(1);
 #endif
-			/*
-			 * Set when switching to this mm_struct, as a hint of
-			 * whether it has been used since the last time per-node
-			 * page table walkers cleared the corresponding bits.
-			 */
-			nodemask_t nodes;
-		} lru_gen;
-#endif /* CONFIG_LRU_GEN */
 	} __randomize_layout;
 
 	/*
@@ -662,14 +667,8 @@ void lru_gen_del_mm(struct mm_struct *mm);
 void lru_gen_migrate_mm(struct mm_struct *mm);
 #endif
 
-static inline void lru_gen_init_mm(struct mm_struct *mm)
-{
-	INIT_LIST_HEAD(&mm->lru_gen.list);
-	nodes_clear(mm->lru_gen.nodes);
-#ifdef CONFIG_MEMCG
-	mm->lru_gen.memcg = NULL;
-#endif
-}
+void lru_gen_init_mm(struct mm_struct *mm);
+void lru_gen_free_mm(struct mm_struct *mm);
 
 static inline void lru_gen_use_mm(struct mm_struct *mm)
 {
@@ -678,7 +677,8 @@ static inline void lru_gen_use_mm(struct mm_struct *mm)
 	 * used since the last time it cleared the bitmap. So it might be worth
 	 * walking the page tables of this mm_struct to clear the accessed bit.
 	 */
-	nodes_setall(mm->lru_gen.nodes);
+	if (mm->lru_gen)
+		nodes_setall(mm->lru_gen->nodes);
 }
 
 #else /* !CONFIG_LRU_GEN */
@@ -698,6 +698,10 @@ static inline void lru_gen_migrate_mm(struct mm_struct *mm)
 #endif
 
 static inline void lru_gen_init_mm(struct mm_struct *mm)
+{
+}
+
+static inline void lru_gen_free_mm(struct mm_struct *mm)
 {
 }
 
