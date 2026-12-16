@@ -602,6 +602,9 @@ struct mm_struct {
 #ifdef CONFIG_IOMMU_SUPPORT
 		u32 pasid;
 #endif
+
+		ANDROID_KABI_RESERVE(1);
+
 #ifdef CONFIG_LRU_GEN
 		struct {
 			/* this mm_struct is on lru_gen_mm_list */
@@ -618,8 +621,6 @@ struct mm_struct {
 			nodemask_t nodes;
 		} lru_gen;
 #endif /* CONFIG_LRU_GEN */
-
-		ANDROID_KABI_RESERVE(1);
 	} __randomize_layout;
 
 	/*
