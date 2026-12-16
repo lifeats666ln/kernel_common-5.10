@@ -282,6 +282,7 @@ enum lruvec_flags {
 	LRUVEC_CONGESTED,		/* lruvec has many dirty pages
 					 * backed by a congested BDI
 					 */
+	LRUVEC_NODE,			/* lruvec is pglist_data->__lruvec */
 };
 
 #endif /* !__GENERATING_BOUNDS_H */
@@ -504,12 +505,6 @@ struct lruvec {
 	unsigned long			flags;
 #ifdef CONFIG_MEMCG
 	struct pglist_data *pgdat;
-#endif
-#ifdef CONFIG_LRU_GEN
-	/* evictable pages divided into generations */
-	struct lru_gen_struct		lrugen;
-	/* to concurrently iterate lru_gen_mm_list */
-	struct lru_gen_mm_state		mm_state;
 #endif
 };
 
@@ -1057,6 +1052,9 @@ typedef struct pglist_data {
 #ifdef CONFIG_LRU_GEN
 	/* kswap mm walk data */
 	struct lru_gen_mm_walk	mm_walk;
+	/* MGLRU state of @__lruvec */
+	struct lru_gen_struct	lrugen;
+	struct lru_gen_mm_state	mm_state;
 #endif
 } pg_data_t;
 
