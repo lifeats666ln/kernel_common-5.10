@@ -4346,6 +4346,19 @@ static inline int task_fits_cpu(struct task_struct *p, int cpu)
 	return util_fits_cpu(util, uclamp_min, uclamp_max, cpu);
 }
 
+static inline bool task_has_bigger_cpu(struct task_struct *p, int cpu)
+{
+	unsigned long capacity = arch_scale_cpu_capacity(cpu);
+	int i;
+
+	for_each_cpu(i, p->cpus_ptr) {
+		if (arch_scale_cpu_capacity(i) > capacity)
+			return true;
+	}
+
+	return false;
+}
+
 static inline void update_misfit_status(struct task_struct *p, struct rq *rq)
 {
 	bool need_update = true;
@@ -4359,7 +4372,9 @@ static inline void update_misfit_status(struct task_struct *p, struct rq *rq)
 		return;
 	}
 
-	if (task_fits_cpu(p, cpu_of(rq))) {
+	/* Misfit is pointless if affinity has nothing bigger to offer */
+	if (task_fits_cpu(p, cpu_of(rq)) ||
+	    !task_has_bigger_cpu(p, cpu_of(rq))) {
 		rq->misfit_task_load = 0;
 		return;
 	}
